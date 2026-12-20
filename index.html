@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BPM detector</title>
+<meta name="description" content="Find the tempo by tapping on the screen, by tapping near the microphone, or from a MIDI clock over USB.">
+<meta name="theme-color" content="#0f1117">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #0f1117; --surface: #181c27; --border: #2a2f42;
+  --fg: #e8eaf0; --fg2: #8b91a8;
+  --amber: #f0a040; --amber-dim: rgba(240,160,64,0.15);
+  --green: #44c97a; --red: #e05555; --blue: #5599ee;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f2f3f7; --surface: #fff; --border: #dde0ea;
+    --fg: #181c27; --fg2: #5a6075;
+    --amber: #c07818; --amber-dim: rgba(192,120,24,0.1);
+    --green: #1e9950; --red: #c03030; --blue: #2266cc;
+    color-scheme: light;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 16px/1.5 'Inter', system-ui, sans-serif;
+  display: flex; flex-direction: column; align-items: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { width: 100%; max-width: 560px; min-height: 100svh; display: flex; flex-direction: column; gap: 14px; padding: max(18px, env(safe-area-inset-top, 0px)) 0 18px; }
+h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--amber); margin: 0; }
+
+.toggle { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.toggle button { flex: 1; min-height: 44px; background: var(--surface); border: none; color: var(--fg2); font: 500 0.9rem 'Inter', sans-serif; cursor: pointer; }
+.toggle button + button { border-left: 1px solid var(--border); }
+.toggle button.on { background: var(--amber-dim); color: var(--amber); }
+
+.readout { text-align: center; }
+#bpm { font: 600 clamp(4.5rem, 24vw, 7.5rem)/1 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; transition: opacity 0.3s; }
+#bpm.stale { opacity: 0.45; }
+#bpm small { font: 500 1rem 'Inter', sans-serif; color: var(--fg2); margin-left: 0.3em; }
+#info { color: var(--fg2); font-size: 0.85rem; min-height: 1.5em; font-variant-numeric: tabular-nums; }
+
+#pad { position: relative; flex: 1; min-height: 240px; width: 100%; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: background 0.12s; }
+#pad.idle { cursor: default; }
+#pad.hit { background: var(--amber-dim); transition: none; }
+#pad:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#plot { position: absolute; inset: 0; width: 100%; height: 100%; }
+#hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--fg2); font-size: 0.95rem; pointer-events: none; }
+#level { position: absolute; left: 0; bottom: 0; height: 6px; width: 0; background: var(--green); }
+
+.row { display: flex; gap: 8px; }
+.btn { flex: 1; min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); font: 600 0.9rem 'Inter', sans-serif; cursor: pointer; }
+.btn:active { transform: scale(0.97); }
+.btn.go { background: var(--amber); border-color: var(--amber); color: #0f1117; }
+
+#settings { width: 100%; max-width: 560px; padding: 22px 0 max(32px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; }
+h2 { font-size: 0.8rem; font-weight: 600; color: var(--fg2); margin: 8px 0 0; }
+.cfg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+.cfg > label:first-child { color: var(--fg2); min-width: 9.5em; }
+.cfg output { font-family: 'IBM Plex Mono', monospace; min-width: 4.5ch; font-variant-numeric: tabular-nums; }
+.note { color: var(--fg2); font-size: 0.82rem; margin: -6px 0 0; }
+select, input[type=number] { min-height: 40px; background: var(--surface); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; padding: 6px 10px; font: 16px 'Inter', sans-serif; }
+select { flex: 1; min-width: 0; }
+input[type=number] { width: 5em; }
+input[type=range] { flex: 1; min-width: 100px; accent-color: var(--amber); }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--amber); }
+select:focus-visible, input:focus-visible, .btn:focus-visible, .toggle button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BPM detector</h1>
+
+  <div class="toggle" role="group" aria-label="Source">
+    <button id="srcTap" data-src="tap">Tap</button>
+    <button id="srcMic" data-src="mic">Mic</button>
+    <button id="srcMidi" data-src="midi">MIDI</button>
+  </div>
+
+  <div class="readout">
+    <div id="bpm">&ndash;<small>bpm</small></div>
+    <div id="info"></div>
+  </div>
+
+  <button id="pad" aria-label="Tap here to the beat">
+    <canvas id="plot"></canvas>
+    <span id="hint"></span>
+    <span id="level"></span>
+  </button>
+
+  <div class="row">
+    <button class="btn" id="reset">Reset</button>
+    <button class="btn go" id="listen" hidden>Start listening</button>
+  </div>
+</main>
+
+<section id="settings">
+  <h2>How the BPM is calculated</h2>
+  <div class="cfg">
+    <label for="method">Method</label>
+    <select id="method">
+      <option value="fit">Line fit</option>
+      <option value="mean">Average</option>
+      <option value="median">Median</option>
+      <option value="ema">Smoothed</option>
+      <option value="all">Average since start</option>
+    </select>
+  </div>
+  <p class="note" id="methodNote"></p>
+  <div class="cfg" id="winRow">
+    <label for="win">Use the last</label>
+    <input type="range" id="win" min="2" max="16" step="1">
+    <output id="winOut"></output>
+  </div>
+  <div class="cfg" id="alphaRow">
+    <label for="alpha">Follow speed</label>
+    <input type="range" id="alpha" min="0.05" max="0.8" step="0.05">
+    <output id="alphaOut"></output>
+  </div>
+  <div class="cfg">
+    <label for="strays">Fix stray taps</label>
+    <input type="checkbox" id="strays">
+  </div>
+  <p class="note">A tap that is further from the expected beat than the share of a beat set below is ignored, and a missed beat is filled in. Two such taps in a row count as a new tempo. Not used for MIDI.</p>
+  <div class="cfg" id="tolRow">
+    <label for="tol">Stray if off by more than</label>
+    <input type="range" id="tol" min="0.1" max="0.45" step="0.05">
+    <output id="tolOut"></output>
+  </div>
+  <div class="cfg">
+    <label for="reset_s">Start over after a pause of</label>
+    <input type="number" id="reset_s" min="0.5" max="10" step="0.5" inputmode="decimal"> s
+  </div>
+  <div class="cfg">
+    <label for="dec">Decimals</label>
+    <select id="dec"><option value="0">None (120)</option><option value="1">One (120.4)</option></select>
+  </div>
+
+  <h2>Microphone</h2>
+  <div class="cfg">
+    <label for="micIn">Input</label>
+    <select id="micIn"><option value="">Default</option></select>
+  </div>
+  <div class="cfg">
+    <label for="sens">Sensitivity</label>
+    <input type="range" id="sens" min="1" max="10" step="1">
+    <output id="sensOut"></output>
+  </div>
+  <div class="cfg">
+    <label for="gap">Ignore repeats within</label>
+    <input type="range" id="gap" min="40" max="300" step="10">
+    <output id="gapOut"></output>
+  </div>
+
+  <h2>MIDI</h2>
+  <div class="cfg">
+    <label for="midiIn">Input</label>
+    <select id="midiIn"><option value="all">All inputs</option></select>
+  </div>
+  <p class="note" id="midiNote">Plug in the device, choose MIDI above, and start its clock. Needs Chrome or Edge, on Android or a computer; Safari on iPhone and iPad has no Web MIDI.</p>
+</section>
+
+<script src="tempo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
